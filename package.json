@@ -1,0 +1,42 @@
+{
+  "name": "gerador-partituras-mobile",
+  "version": "1.0.0",
+  "main": "index.js",
+  "private": true,
+  "description": "Gerador de Partituras: converte notas digitadas, cifras, fotos e áudio em partituras imprimíveis para flauta doce, clarineta e teclado (React Native/Expo)",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "gerar": "node scripts/gerar-motor.js",
+    "postinstall": "node scripts/gerar-motor.js",
+    "icones": "node scripts/icones.js",
+    "test": "node --no-warnings --test test/",
+    "amostra": "node scripts/amostra.mjs",
+    "apk": "npx eas-cli@latest build -p android --profile apk",
+    "apk:local": "npx expo prebuild -p android --clean && cd android && .\\gradlew.bat assembleRelease",
+    "lint": "eslint App.js src scripts motor test"
+  },
+  "dependencies": {
+    "expo": "~58.0.26",
+    "expo-file-system": "~58.0.14",
+    "expo-print": "~58.0.9",
+    "expo-sharing": "~58.0.23",
+    "expo-splash-screen": "~58.0.14",
+    "expo-sqlite": "~58.0.18",
+    "expo-status-bar": "~58.0.5",
+    "expo-system-ui": "~58.0.7",
+    "react": "^19.3.0",
+    "react-native": "^0.88.1",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-webview": "14.0.1",
+    "vexflow": "^4.2.5"
+  },
+  "devDependencies": {
+    "eslint": "^9.39.5",
+    "eslint-config-expo": "~58.0.4",
+    "globals": "^17.14.0",
+    "jsdom": "^31.0.1",
+    "sharp": "^0.35.5"
+  }
+}
