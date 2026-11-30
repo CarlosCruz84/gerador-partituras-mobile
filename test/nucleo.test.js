@@ -5,6 +5,8 @@ import { lerCifra, notasDoAcorde } from "../src/nucleo/cifras.js";
 import { dividirEmCompassos, ordemDeExecucao } from "../src/nucleo/compassos.js";
 import { EXEMPLOS } from "../src/nucleo/exemplos.js";
 import { paraBase64, paraMIDI, paraMusicXML } from "../src/nucleo/exportar.js";
+import { criarPartituraAdaptada } from "../src/nucleo/adaptacao.js";
+import { instrumento } from "../src/nucleo/instrumentos.js";
 import { novaPartitura, prepararEventos } from "../src/nucleo/modelo.js";
 import { midiDe, nomePt } from "../src/nucleo/notas.js";
 import { lerTexto } from "../src/nucleo/parser.js";
@@ -130,6 +132,113 @@ test("clarineta: transpõe 2ª maior acima, com armadura e nomes transpostos", (
   const esc = escreverParaInstrumento(p);
   assert.equal(esc.armadura, 2); // DÓ maior soa → RÉ maior escrito
   assert.equal(textoDe(p)[0], "RÉ RÉ LÁ LÁ SI SI LÁ");
+});
+
+test("perfis de adaptação definem transposição e extensão para os sete instrumentos", () => {
+  const casos = [
+    ["flauta", 0, 0, 72, 98],
+    ["clarineta", 2, 1, 52, 96],
+    ["saxofone-soprano", 2, 1, 58, 90],
+    ["saxofone-alto", 9, 5, 58, 90],
+    ["saxofone-tenor", 14, 8, 58, 90],
+    ["saxofone-baritono", 21, 12, 57, 90],
+    ["teclado", 0, 0, 36, 96],
+  ];
+  for (const [id, semitons, passos, min, max] of casos) {
+    const perfil = instrumento(id, "adaptacao");
+    assert.equal(perfil.transposicao.semitons, semitons, id);
+    assert.equal(perfil.transposicao.passos, passos, id);
+    assert.deepEqual(perfil.extensao, { min, max }, id);
+    assert.equal(perfil.transpositor, semitons !== 0, id);
+    assert.ok(perfil.quantidadeOitavas > 0, id);
+  }
+  assert.equal(instrumento("saxofone-soprano", "adaptacao", { extensaoMaxima: 91 }).extensao.max, 91);
+  assert.equal(instrumento("teclado", "adaptacao").claves.length, 2);
+});
+
+test("adaptação distingue escrita de concerto e não altera as alturas por oitava", () => {
+  const eventos = lerTexto("DÓ3/4 RÉ3/8 MI3/8").eventos;
+  const partitura = (instrumento, modoNotacao = "escrita") =>
+    novaPartitura({
+      instrumento,
+      adaptacao: { versao: 1, modoNotacao },
+      eventos,
+    });
+  const esperado = {
+    clarineta: 2,
+    "saxofone-soprano": 2,
+    "saxofone-alto": 9,
+    "saxofone-tenor": 14,
+    "saxofone-baritono": 21,
+    flauta: 0,
+    teclado: 0,
+  };
+  for (const [id, semitons] of Object.entries(esperado)) {
+    const escrita = escreverParaInstrumento(partitura(id));
+    assert.equal(escrita.oitavas, 0, id);
+    assert.equal(midiDe(escrita.eventos[0].altura), midiDe(eventos[0].altura) + semitons, id);
+    const concerto = escreverParaInstrumento(partitura(id, "concerto"));
+    assert.equal(midiDe(concerto.eventos[0].altura), midiDe(eventos[0].altura), id);
+    assert.deepEqual(concerto.eventos.map((e) => e.dur), eventos.map((e) => e.dur), id);
+    assert.deepEqual(planejar(partitura(id)).playback.notas.map((n) => n.midi), eventos.map((e) => midiDe(e.altura)), id);
+    const xmlEscrita = paraMusicXML(partitura(id));
+    const xmlConcerto = paraMusicXML(partitura(id, "concerto"));
+    assert.match(xmlEscrita, /<score-partwise/);
+    assert.match(xmlConcerto, /<score-partwise/);
+    if (semitons) {
+      assert.match(xmlEscrita, /<transpose>/, id);
+      assert.doesNotMatch(xmlConcerto, /<transpose>/, id);
+    }
+    assert.equal(String.fromCharCode(...paraMIDI(planejar(partitura(id)).playback).slice(0, 4)), "MThd", id);
+  }
+  const flauta = escreverParaInstrumento(partitura("flauta"));
+  assert.ok(flauta.avisos.some((aviso) => aviso.origem === 0 && aviso.deslocamentoSugerido === 1));
+  assert.deepEqual(
+    { compasso: flauta.avisos[0].compasso, tempo: flauta.avisos[0].tempo },
+    { compasso: 1, tempo: 1 },
+  );
+  const clarinetaGrave = novaPartitura({
+    instrumento: "clarineta",
+    adaptacao: { versao: 1, modoNotacao: "concerto" },
+    eventos: lerTexto("RÉ2").eventos,
+  });
+  assert.equal(escreverParaInstrumento(clarinetaGrave).avisos.length, 0);
+  clarinetaGrave.eventos = lerTexto("DÓ2").eventos;
+  assert.ok(escreverParaInstrumento(clarinetaGrave).avisos.length > 0);
+});
+
+test("criar adaptação duplica a partitura e normaliza a oitava histórica da flauta", () => {
+  const origem = novaPartitura({ id: "original", titulo: "Teste", instrumento: "flauta", texto: "DÓ4/4 RÉ4/8 P/8 ||:" });
+  const copia = criarPartituraAdaptada(origem, 9);
+  assert.notEqual(copia.id, origem.id);
+  assert.equal(copia.numero, 9);
+  assert.equal(copia.adaptacao.partituraOriginalId, origem.id);
+  assert.equal(midiDe(copia.eventos[0].altura), midiDe(lerTexto("DÓ4").eventos[0].altura) + 12);
+  assert.deepEqual(copia.eventos.filter((e) => e.dur).map((e) => e.dur), lerTexto(origem.texto).eventos.filter((e) => e.dur).map((e) => e.dur));
+  assert.equal(origem.texto, "DÓ4/4 RÉ4/8 P/8 ||:");
+  assert.equal(copia.opcoes.ajustarExtensao, false);
+  assert.equal(escreverParaInstrumento(copia).oitavas, 0);
+});
+
+test("adaptação de teclado divide a melodia e exporta duas pautas com acordes", () => {
+  const eventos = lerTexto("[C] DÓ2 RÉ4").eventos;
+  const partitura = novaPartitura({
+    instrumento: "teclado",
+    adaptacao: { versao: 1, modoNotacao: "escrita" },
+    eventos,
+    opcoes: { maosManuais: { 2: "esquerda" } },
+  });
+  const plano = planejar(partitura);
+  const [direita] = plano.compassos[0].pautas[0];
+  const [esquerda] = plano.compassos[0].pautas[1];
+  assert.equal(direita.filter((n) => !n.pausa).length, 0);
+  assert.equal(esquerda.filter((n) => !n.pausa).length, 2);
+  const xml = paraMusicXML(partitura);
+  assert.match(xml, /<staves>2<\/staves>/);
+  assert.match(xml, /<clef number="2"><sign>F<\/sign><line>4<\/line><\/clef>/);
+  assert.match(xml, /<backup><duration>/);
+  assert.match(xml, /<chord\/>/);
+  assert.match(xml, /<staff>2<\/staff>/);
 });
 
 test("ajusta a oitava para caber na flauta e avisa notas fora", () => {

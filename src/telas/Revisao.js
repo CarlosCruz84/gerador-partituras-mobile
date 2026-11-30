@@ -8,7 +8,7 @@ import EditorNotas from "../componentes/EditorNotas";
 import Visualizador from "../componentes/Visualizador";
 import { useEstilos } from "../estilos";
 import { comEventos, planejarSeguro, textoDosEventos } from "../estado/partitura";
-import { LISTA_INSTRUMENTOS } from "../nucleo/instrumentos.js";
+import { instrumento, LISTA_INSTRUMENTOS } from "../nucleo/instrumentos.js";
 import { textoParaEdicao } from "../nucleo/textoNotas.js";
 import { escreverParaInstrumento } from "../nucleo/transposicao.js";
 import { exportarMIDI, exportarMusicXML } from "../servicos/arquivos";
@@ -28,7 +28,30 @@ export default function Revisao({ partitura, aoMudar, aoGerar }) {
   const [erroExport, setErroExport] = useState("");
   const [resultado, setResultado] = useState(() => planejarSeguro(partitura));
   const op = partitura.opcoes;
+  const perfilInstrumento = instrumento(
+    partitura.instrumento,
+    partitura.adaptacao?.versao === 1 ? "adaptacao" : "padrao",
+    partitura.adaptacao,
+  );
   const mudarOpcoes = (o) => aoMudar({ opcoes: { ...op, ...o } });
+  const mudarMaos = (origem, mao) => {
+    const maosManuais = { ...(op.maosManuais || {}) };
+    if (mao === "auto") delete maosManuais[origem];
+    else maosManuais[origem] = mao;
+    mudarOpcoes({ maosManuais });
+  };
+  const editarEventos = (eventos) => {
+    aoMudar({ texto: textoDosEventos(eventos, partitura) });
+    if (partitura.adaptacao?.versao === 1 && perfilInstrumento.separarMaos) {
+      mudarOpcoes({ maosManuais: {} });
+    }
+  };
+  const editarTexto = (texto) => {
+    aoMudar({ texto });
+    if (partitura.adaptacao?.versao === 1 && perfilInstrumento.separarMaos) {
+      mudarOpcoes({ maosManuais: {} });
+    }
+  };
 
   // Replaneja e redesenha um instante depois da última mudança.
   useEffect(() => {
@@ -96,8 +119,14 @@ export default function Revisao({ partitura, aoMudar, aoGerar }) {
         {escrita && escrita.avisos.length ? (
           <Mensagem tipo="aviso">
             {escrita.avisos.length} nota(s) fora da extensão (em vermelho):{"\n"}
-            {escrita.avisos.slice(0, 5).map((a) => `• ${a.mensagem}`).join("\n")}
-            {"\n"}Dica: use “Transpor” na aba Ajustes ou edite essas notas.
+            {escrita.avisos.slice(0, 5).map((a) => {
+              const sugestao = a.deslocamentoSugerido
+                ? ` Sugestão manual: ${a.deslocamentoSugerido > 0 ? "subir" : "descer"} ${Math.abs(a.deslocamentoSugerido)} oitava(s).`
+                : "";
+              const posicao = a.compasso != null ? ` Compasso ${a.compasso}, tempo ${a.tempo}.` : "";
+              return `• ${a.mensagem}${posicao}${sugestao}`;
+            }).join("\n")}
+            {"\n"}Ajuste as notas individualmente na aba Notas; nenhuma sugestão é aplicada automaticamente.
           </Mensagem>
         ) : null}
 
@@ -111,17 +140,59 @@ export default function Revisao({ partitura, aoMudar, aoGerar }) {
               eventos={comEv.eventos}
               partitura={partitura}
               intervalo={escrita?.intervalo}
-              aoMudar={(eventos) => aoMudar({ texto: textoDosEventos(eventos, partitura) })}
+              extensao={escrita?.extensao}
+              aoMudar={editarEventos}
+              aoMudarMaos={mudarMaos}
             />
             <View style={{ marginTop: 16 }}>
-              <EditorNotas texto={partitura.texto} aoMudar={(texto) => aoMudar({ texto })} duracaoPadrao={op.duracaoPadrao || 4} />
+              <EditorNotas texto={partitura.texto} aoMudar={editarTexto} duracaoPadrao={op.duracaoPadrao || 4} />
             </View>
           </View>
         ) : null}
 
         {aba === "ajustes" ? (
           <View>
-            <Opcoes rotulo="Instrumento" opcoes={LISTA_INSTRUMENTOS.map((i) => ({ valor: i.id, rotulo: i.nomeCurto }))} valor={partitura.instrumento} aoMudar={(instrumento) => aoMudar({ instrumento })} />
+            <Opcoes
+              rotulo="Instrumento"
+              opcoes={LISTA_INSTRUMENTOS.map((i) => ({ valor: i.id, rotulo: i.nomeCurto }))}
+              valor={partitura.instrumento}
+              aoMudar={(instrumento) =>
+                aoMudar({
+                  instrumento,
+                  ...(partitura.adaptacao
+                    ? { adaptacao: { ...partitura.adaptacao, instrumentoDestino: instrumento } }
+                    : {}),
+                })
+              }
+            />
+            {partitura.adaptacao?.versao === 1 ? (
+              <>
+                {partitura.instrumento === "saxofone-soprano" ? (
+                  <Opcoes
+                    rotulo="Extensão máxima do saxofone soprano"
+                    opcoes={[
+                      { valor: 90, rotulo: "Fá sustenido 6 (referência)" },
+                      { valor: 91, rotulo: "Sol 6 (conforme o modelo)" },
+                    ]}
+                    valor={partitura.adaptacao.extensaoMaxima || 90}
+                    aoMudar={(extensaoMaxima) =>
+                      aoMudar({ adaptacao: { ...partitura.adaptacao, extensaoMaxima } })
+                    }
+                  />
+                ) : null}
+                <Opcoes
+                  rotulo="Notação"
+                  opcoes={[
+                    { valor: "escrita", rotulo: "Escrita para o instrumento" },
+                    { valor: "concerto", rotulo: "Som real de concerto" },
+                  ]}
+                  valor={partitura.adaptacao.modoNotacao}
+                  aoMudar={(modoNotacao) =>
+                    aoMudar({ adaptacao: { ...partitura.adaptacao, modoNotacao } })
+                  }
+                />
+              </>
+            ) : null}
             <CamposMusica partitura={partitura} aoMudar={aoMudar} />
             <Text style={e.rotulo}>Transpor tom: {op.transporSemitons > 0 ? "+" : ""}{op.transporSemitons} semitom(ns)</Text>
             <View style={e.linha}>
@@ -129,7 +200,13 @@ export default function Revisao({ partitura, aoMudar, aoGerar }) {
               <Botao secundario titulo="+ ½ tom" onPress={() => mudarOpcoes({ transporSemitons: op.transporSemitons + 1 })} />
               <Botao secundario titulo="Original" onPress={() => mudarOpcoes({ transporSemitons: 0 })} desativado={!op.transporSemitons} />
             </View>
-            <Interruptor rotulo="Ajustar oitava ao instrumento" ajuda="Sobe ou desce a melodia inteira para caber na extensão." valor={op.ajustarExtensao} aoMudar={(v) => mudarOpcoes({ ajustarExtensao: v })} />
+            {partitura.adaptacao?.versao === 1 ? (
+              <Text style={e.textoSuave}>
+                A adaptação não desloca a melodia automaticamente. Corrija individualmente as notas fora da extensão.
+              </Text>
+            ) : (
+              <Interruptor rotulo="Ajustar oitava ao instrumento" ajuda="Sobe ou desce a melodia inteira para caber na extensão." valor={op.ajustarExtensao} aoMudar={(v) => mudarOpcoes({ ajustarExtensao: v })} />
+            )}
             <Interruptor rotulo="Modo iniciante" ajuda="Troca semicolcheias por colcheias (ritmo mais simples)." valor={op.simplificar} aoMudar={(v) => mudarOpcoes({ simplificar: v })} />
           </View>
         ) : null}

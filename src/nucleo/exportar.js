@@ -1,12 +1,15 @@
-// Exportação: MusicXML (partitura escrita para o instrumento) e MIDI (som real).
+// Exportação MusicXML e MIDI a partir das notas planejadas para cada instrumento.
 import { dividirEmCompassos } from "./compassos.js";
 import { TIPO_MUSICXML, ticksDe, ticksDoCompasso } from "./duracoes.js";
 import { instrumento } from "./instrumentos.js";
-import { LETRAS } from "./notas.js";
+import { LETRAS, midiDe } from "./notas.js";
+import { planejar } from "./plano.js";
 import { escreverParaInstrumento } from "./transposicao.js";
 
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const DIVISOES = 48; // por semínima
+const TICKS_VEXFLOW = { w: 192, h: 96, q: 48, 8: 24, 16: 12, 32: 6 };
+const TIPO_VEXFLOW_MUSICXML = { w: "whole", h: "half", q: "quarter", 8: "eighth", 16: "16th", 32: "32nd" };
 
 function harmonia(simbolo) {
   const m = /^([A-G])(#|b)?(.*?)(?:\/([A-G])(#|b)?)?$/.exec(simbolo);
@@ -20,19 +23,32 @@ function harmonia(simbolo) {
 }
 
 export function paraMusicXML(partitura) {
-  const instr = instrumento(partitura.instrumento);
+  const adaptacao = partitura.adaptacao?.versao === 1;
+  const instr = instrumento(
+    partitura.instrumento,
+    adaptacao ? "adaptacao" : "padrao",
+    partitura.adaptacao,
+  );
+  const tecladoAdaptado = adaptacao && instr.separarMaos;
   const escrita = escreverParaInstrumento(partitura);
   const compassos = dividirEmCompassos(escrita.eventos, partitura.compasso);
+  const plano = tecladoAdaptado ? planejar(partitura) : null;
   const { num, den } = partitura.compasso;
   const cap = ticksDoCompasso(partitura.compasso);
   const xml = [];
   compassos.forEach((c, k) => {
     xml.push(`<measure number="${c.numero}"${!c.completo && k === 0 ? ' implicit="yes"' : ""}>`);
     if (k === 0) {
+      const claves = tecladoAdaptado
+        ? '<clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef>'
+        : '<clef><sign>G</sign><line>2</line></clef>';
+      const pautas = tecladoAdaptado ? "<staves>2</staves>" : "";
+      const transposicaoAtiva = instr.transposicao.semitons &&
+        (!adaptacao || partitura.adaptacao.modoNotacao !== "concerto");
       xml.push(
         `<attributes><divisions>${DIVISOES}</divisions><key><fifths>${escrita.armadura}</fifths></key>` +
-          `<time><beats>${num}</beats><beat-type>${den}</beat-type></time><clef><sign>G</sign><line>2</line></clef>` +
-          (instr.transposicao.semitons ? `<transpose><diatonic>${-instr.transposicao.passos}</diatonic><chromatic>${-instr.transposicao.semitons}</chromatic></transpose>` : "") +
+          `<time><beats>${num}</beats><beat-type>${den}</beat-type></time>${pautas}${claves}` +
+          (transposicaoAtiva ? `<transpose><diatonic>${-instr.transposicao.passos}</diatonic><chromatic>${-instr.transposicao.semitons}</chromatic></transpose>` : "") +
           `</attributes>`,
       );
     }
@@ -55,11 +71,39 @@ export function paraMusicXML(partitura) {
       s += `<duration>${dur}</duration>`;
       if (it.ligaAnt) s += '<tie type="stop"/>';
       if (it.ligaProx) s += '<tie type="start"/>';
+      let numeroPauta = null;
+      if (tecladoAdaptado) {
+        const mao = partitura.opcoes.maosManuais?.[it.origem] ||
+          (it.t === "nota" && escrita.eventos[it.evento]?.altura
+            ? midiDe(escrita.eventos[it.evento].altura) >= 60 ? "direita" : "esquerda"
+            : "direita");
+        s += "<voice>1</voice>";
+        numeroPauta = mao === "esquerda" ? 2 : 1;
+      }
       if (!inteira) s += `<type>${TIPO_MUSICXML[it.dur.valor]}</type>` + "<dot/>".repeat(it.dur.pontos || 0);
+      if (numeroPauta) s += `<staff>${numeroPauta}</staff>`;
       if (it.ligaAnt || it.ligaProx) {
         s += `<notations>${it.ligaAnt ? '<tied type="stop"/>' : ""}${it.ligaProx ? '<tied type="start"/>' : ""}</notations>`;
       }
       xml.push(`${s}</note>`);
+    }
+    if (tecladoAdaptado) {
+      xml.push(`<backup><duration>${c.ocupado}</duration></backup>`);
+      const acompanhamento = plano.compassos[k].pautas[1][1];
+      for (const item of acompanhamento) {
+        const dur = item.compassoInteiro
+          ? c.ocupado
+          : Math.round(TICKS_VEXFLOW[item.dur] * (item.pontos ? 1.5 : 1));
+        const tipo = item.compassoInteiro ? "" : `<type>${TIPO_VEXFLOW_MUSICXML[item.dur]}</type>${"<dot/>".repeat(item.pontos || 0)}`;
+        if (item.pausa) {
+          xml.push(`<note><rest${item.compassoInteiro ? ' measure="yes"' : ""}/><duration>${dur}</duration><voice>2</voice>${tipo}<staff>2</staff></note>`);
+        } else {
+          item.alturas.forEach((altura, indice) => {
+            const pitch = `<pitch><step>${LETRAS[altura.passo]}</step>${altura.alter ? `<alter>${altura.alter}</alter>` : ""}<octave>${altura.oitava}</octave></pitch>`;
+            xml.push(`<note>${indice ? "<chord/>" : ""}${pitch}<duration>${dur}</duration><voice>2</voice>${tipo}<staff>2</staff></note>`);
+          });
+        }
+      }
     }
     const fim = c.barraFim;
     if (fim !== "simples" || (c.volta && c.volta.fim)) {
@@ -70,6 +114,7 @@ export function paraMusicXML(partitura) {
           `${fim === "repFim" ? '<repeat direction="backward"/>' : ""}</barline>`,
       );
     }
+
     xml.push("</measure>");
   });
   const titulo = partitura.autor ? `${partitura.titulo} (${partitura.autor})` : partitura.titulo;

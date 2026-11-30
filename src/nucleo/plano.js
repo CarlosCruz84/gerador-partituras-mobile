@@ -61,6 +61,7 @@ function notaPlano(item, acidentes, clave, compassoCheio, extensao) {
   return {
     keys: pausa ? [posPausa] : alturas.map(chaveVexflow),
     midis: alturas.map(midiDe),
+    alturas,
     dur: compassoCheio ? "w" : duracaoVexflow(item.dur),
     pontos: compassoCheio ? 0 : item.dur.pontos || 0,
     pausa,
@@ -74,34 +75,75 @@ function notaPlano(item, acidentes, clave, compassoCheio, extensao) {
   };
 }
 
+function acidentesParaItens(itens, alts) {
+  return acidentesVisiveis(
+    itens.map((it) => ({ alturas: it.alturas || (it.altura ? [it.altura] : []), ligaAnt: it.ligaAnt })),
+    alts,
+  );
+}
+
 /**
  * Monta o plano de uma partitura.
  * @returns { numero, titulo, autor, compasso, armadura, claves, compassos, texto, avisos, playback }
  */
 export function planejar(partitura) {
-  const instr = instrumento(partitura.instrumento);
+  const adaptacao = partitura.adaptacao?.versao === 1;
+  const instr = instrumento(partitura.instrumento, adaptacao ? "adaptacao" : "padrao", partitura.adaptacao);
   const esc = escreverParaInstrumento(partitura);
   const compassos = dividirEmCompassos(esc.eventos, partitura.compasso);
   const cap = ticksDoCompasso(partitura.compasso);
   const alts = alteracoesDaArmadura(esc.armadura);
   const temCifras = esc.eventos.some((e) => e.cifra);
   const duasPautas = instr.claves.length > 1;
+  const dividirTeclado = adaptacao && instr.separarMaos;
+  const maosManuais = partitura.opcoes.maosManuais || {};
 
   let cifraAtiva = null;
   const compassosPlano = compassos.map((c) => {
     const melodiaCheia = c.itens.length === 1 && c.itens[0].t === "pausa" && c.ocupado === cap;
-    const acs = acidentesVisiveis(
-      c.itens.map((it) => ({ alturas: it.altura ? [it.altura] : [], ligaAnt: it.ligaAnt })),
-      alts,
-    );
-    const pautas = [c.itens.map((it, k) => notaPlano(it, acs[k], "treble", melodiaCheia, instr.extensao))];
+    let pautas;
+    let ac = null;
     if (duasPautas) {
-      const ac = temCifras && !partitura.opcoes.simplificar
+      ac = temCifras && !partitura.opcoes.simplificar
         ? acompanhamento(c, cap, cifraAtiva)
         : { itens: [{ t: "pausa", dur: { valor: 1, pontos: 0 } }], cheio: true, cifraFinal: null };
       cifraAtiva = ac.cifraFinal;
-      const acsE = acidentesVisiveis(ac.itens.map((it) => ({ alturas: it.alturas || [] })), alts);
-      pautas.push(ac.itens.map((it, k) => notaPlano(it, acsE[k], "bass", ac.cheio, null)));
+    }
+
+    if (dividirTeclado) {
+      const maoDe = (it) =>
+        maosManuais[it.origem] ||
+        (it.altura && midiDe(it.altura) >= 60 ? "direita" : "esquerda");
+      const alturasPorMao = (mao) =>
+        c.itens.map((it) => ({
+          alturas: it.t === "nota" && maoDe(it) === mao ? [it.altura] : [],
+          ligaAnt: it.ligaAnt,
+        }));
+      const acsDireita = acidentesVisiveis(alturasPorMao("direita"), alts);
+      const acsEsquerda = acidentesVisiveis(alturasPorMao("esquerda"), alts);
+      const direita = [];
+      const esquerda = [];
+      c.itens.forEach((it, k) => {
+        const mao = maoDe(it);
+        const descanso = { t: "pausa", dur: it.dur };
+        direita.push(notaPlano(mao === "direita" ? it : descanso, acsDireita[k], "treble", melodiaCheia, esc.extensao));
+        esquerda.push(notaPlano(mao === "esquerda" ? it : descanso, acsEsquerda[k], "bass", melodiaCheia, esc.extensao));
+      });
+      const acsAcompanhamento = acidentesParaItens(ac.itens, alts);
+      const acompanhamentoEsquerda = ac.itens.map((it, k) =>
+        notaPlano(it, acsAcompanhamento[k], "bass", ac.cheio, null),
+      );
+      pautas = [[direita], [esquerda, acompanhamentoEsquerda]];
+    } else {
+      const acs = acidentesVisiveis(
+        c.itens.map((it) => ({ alturas: it.altura ? [it.altura] : [], ligaAnt: it.ligaAnt })),
+        alts,
+      );
+      pautas = [c.itens.map((it, k) => notaPlano(it, acs[k], "treble", melodiaCheia, esc.extensao))];
+      if (duasPautas) {
+        const acsE = acidentesParaItens(ac.itens, alts);
+        pautas.push(ac.itens.map((it, k) => notaPlano(it, acsE[k], "bass", ac.cheio, null)));
+      }
     }
     return {
       numero: c.numero,
@@ -137,7 +179,8 @@ export function planejar(partitura) {
 /** Notas para tocar (som real), com ritornelos desdobrados. Tempo em segundos. */
 function montarPlayback(compassos, compassosPlano, partitura, instr, duasPautas) {
   const segPorTick = 60 / (partitura.andamento || 90) / 48;
-  const desloc = -instr.transposicao.semitons + instr.somOitava;
+  const modoConcerto = partitura.adaptacao?.versao === 1 && partitura.adaptacao.modoNotacao === "concerto";
+  const desloc = modoConcerto ? 0 : -instr.transposicao.semitons + instr.somOitava;
   const cap = ticksDoCompasso(partitura.compasso);
   const notas = [];
   let t = 0;
@@ -155,7 +198,10 @@ function montarPlayback(compassos, compassosPlano, partitura, instr, duasPautas)
     }
     if (duasPautas) {
       let pos = t;
-      for (const n of compassosPlano[i].pautas[1]) {
+      const pautaBaixa = partitura.adaptacao?.versao === 1 && instr.separarMaos
+        ? compassosPlano[i].pautas[1][1]
+        : compassosPlano[i].pautas[1];
+      for (const n of pautaBaixa) {
         const ticks = n.compassoInteiro ? c.ocupado : TICKS_VF[n.dur] * (n.pontos ? 1.5 : 1);
         for (const m of n.midis) notas.push({ inicio: pos * segPorTick, dur: ticks * segPorTick, midi: m + desloc, voz: 1 });
         pos += ticks;

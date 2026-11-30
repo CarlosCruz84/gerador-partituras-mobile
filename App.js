@@ -3,14 +3,17 @@
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
 import { useCallback, useEffect, useState } from "react";
-import { BackHandler, View } from "react-native";
+import { Alert, BackHandler, View } from "react-native";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Barra, Botao } from "./src/componentes/basicos";
 import { useEstilos } from "./src/estilos";
 import { exemplosComoPartituras } from "./src/estado/partitura";
 import { novaPartitura } from "./src/nucleo/modelo.js";
+import { instrumento } from "./src/nucleo/instrumentos.js";
+import { criarPartituraAdaptada } from "./src/nucleo/adaptacao.js";
 import { excluirPartitura, listarPartituras, proximoNumero, salvarPartitura } from "./src/servicos/historico";
 import Digitacao from "./src/telas/Digitacao";
+import Adaptacao from "./src/telas/Adaptacao";
 import { EscolhaInstrumento } from "./src/telas/Entrada";
 import Impressao from "./src/telas/Impressao";
 import Inicio from "./src/telas/Inicio";
@@ -29,6 +32,7 @@ const TITULOS = {
   instrumento: "Instrumento",
   revisao: "Revisão",
   impressao: "Imprimir",
+  adaptacao: "Adaptar instrumento",
 };
 
 function Aplicativo() {
@@ -70,6 +74,15 @@ function Aplicativo() {
     setPilha(["inicio", "revisao"]);
   }
 
+  function adaptar(p) {
+    try {
+      setAtual(criarPartituraAdaptada(p, proximoNumero()));
+      ir("adaptacao");
+    } catch (erro) {
+      Alert.alert("Não foi possível adaptar", erro.message);
+    }
+  }
+
   function gerar() {
     const salva = salvarPartitura(atual);
     setAtual(salva);
@@ -103,6 +116,7 @@ function Aplicativo() {
           aoSelecionar={alternarSelecao}
           aoNova={nova}
           aoAbrir={abrir}
+          aoAdaptar={adaptar}
           aoExcluir={(id) => {
             excluirPartitura(id);
             recarregar();
@@ -123,6 +137,24 @@ function Aplicativo() {
         <EscolhaInstrumento
           aoEscolher={(instrumento) => {
             mudarAtual({ instrumento });
+            ir("revisao");
+          }}
+        />
+      );
+      break;
+    case "adaptacao":
+      conteudo = (
+        <Adaptacao
+          partitura={atual}
+          aoCancelar={voltar}
+          aoContinuar={(instrumentoDestino, modoNotacao, extensaoMaxima) => {
+            const nome = instrumento(instrumentoDestino, "adaptacao", { extensaoMaxima }).nomeCurto;
+            setAtual((p) => ({
+              ...p,
+              instrumento: instrumentoDestino,
+              titulo: `${p.adaptacao.tituloOriginal} (${nome})`,
+              adaptacao: { ...p.adaptacao, instrumentoDestino, modoNotacao, extensaoMaxima },
+            }));
             ir("revisao");
           }}
         />

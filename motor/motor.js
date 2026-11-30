@@ -50,12 +50,16 @@
     var partes = musica.compasso.split("/");
     var pautas = compasso.pautas.map(function (specs, p) {
       var clave = musica.claves[p];
-      var notas = specs.map(function (s) { return criarNota(s, clave, destacarFora); });
-      var voz = new VF.Voice({ num_beats: Number(partes[0]), beat_value: Number(partes[1]) });
-      voz.setMode(VF.Voice.Mode.SOFT);
-      voz.addTickables(notas);
-      var vigas = VF.Beam.generateBeams(notas, { groups: VF.Beam.getDefaultBeamGroups(musica.compasso) });
-      return { notas: notas, voz: voz, vigas: vigas };
+      var vozesSpecs = Array.isArray(specs[0]) ? specs : [specs];
+      var vozes = vozesSpecs.map(function (lista) {
+        var notas = lista.map(function (s) { return criarNota(s, clave, destacarFora); });
+        var voz = new VF.Voice({ num_beats: Number(partes[0]), beat_value: Number(partes[1]) });
+        voz.setMode(VF.Voice.Mode.SOFT);
+        voz.addTickables(notas);
+        var vigas = VF.Beam.generateBeams(notas, { groups: VF.Beam.getDefaultBeamGroups(musica.compasso) });
+        return { notas: notas, voz: voz, vigas: vigas };
+      });
+      return { vozes: vozes };
     });
     return pautas;
   }
@@ -64,9 +68,15 @@
   function larguraMinima(compasso, musica) {
     var pautas = montarCompasso(compasso, musica, false);
     var f = new VF.Formatter();
-    pautas.forEach(function (p) { f.joinVoices([p.voz]); });
-    var min = f.preCalculateMinTotalWidth(pautas.map(function (p) { return p.voz; }));
-    var n = Math.max.apply(null, pautas.map(function (p) { return p.notas.length; }));
+    var todasVozes = [];
+    pautas.forEach(function (p) {
+      f.joinVoices(p.vozes.map(function (v) { return v.voz; }));
+      p.vozes.forEach(function (v) { todasVozes.push(v.voz); });
+    });
+    var min = f.preCalculateMinTotalWidth(todasVozes);
+    var n = Math.max.apply(null, pautas.reduce(function (a, p) {
+      return a.concat(p.vozes.map(function (v) { return v.notas.length; }));
+    }, []));
     return Math.max(48, min * 1.08 + 5 * n + 14) + (compasso.barraInicio === "repInicio" ? 18 : 0) + (compasso.barraFim === "repFim" ? 12 : 0);
   }
 
@@ -144,26 +154,36 @@
       });
 
       var f = new VF.Formatter();
-      pautas.forEach(function (p) { f.joinVoices([p.voz]); });
+      var todasVozes = [];
+      pautas.forEach(function (p) {
+        f.joinVoices(p.vozes.map(function (v) { return v.voz; }));
+        p.vozes.forEach(function (v) { todasVozes.push(v.voz); });
+      });
       var larguraNotas = staves[0].getNoteEndX() - staves[0].getNoteStartX() - 14;
-      f.format(pautas.map(function (p) { return p.voz; }), larguraNotas);
+      f.format(todasVozes, larguraNotas);
       pautas.forEach(function (p, k) {
-        p.voz.draw(ctx, staves[k]);
-        p.vigas.forEach(function (b) { b.setContext(ctx).draw(); });
+        p.vozes.forEach(function (v) {
+          v.voz.draw(ctx, staves[k]);
+          v.vigas.forEach(function (b) { b.setContext(ctx).draw(); });
+        });
       });
 
       // Ligaduras (inclusive as que atravessam a quebra de linha).
-      pautas[0].notas.forEach(function (n) {
-        var spec = n.__spec;
-        if (spec.pausa) return;
-        if (spec.ligaAnt) {
-          if (estado.tiePendente && estado.tiePendente.sistema === indice) {
-            new VF.StaveTie({ first_note: estado.tiePendente.nota, last_note: n, first_indices: [0], last_indices: [0] }).setContext(ctx).draw();
-          } else {
-            new VF.StaveTie({ first_note: null, last_note: n, first_indices: [0], last_indices: [0] }).setContext(ctx).draw();
+      pautas.forEach(function (p, pautaIndex) {
+        var vozMelodia = p.vozes[0];
+        vozMelodia.notas.forEach(function (n) {
+          var spec = n.__spec;
+          if (spec.pausa) return;
+          var pendente = estado.tiePendente[pautaIndex];
+          if (spec.ligaAnt) {
+            if (pendente && pendente.sistema === indice) {
+              new VF.StaveTie({ first_note: pendente.nota, last_note: n, first_indices: [0], last_indices: [0] }).setContext(ctx).draw();
+            } else {
+              new VF.StaveTie({ first_note: null, last_note: n, first_indices: [0], last_indices: [0] }).setContext(ctx).draw();
+            }
           }
-        }
-        estado.tiePendente = spec.ligaProx ? { nota: n, sistema: indice } : null;
+          estado.tiePendente[pautaIndex] = spec.ligaProx ? { nota: n, sistema: indice } : null;
+        });
       });
 
       if (duas) {
@@ -179,9 +199,10 @@
       con.setType(cn[2]);
       con.setContext(ctx).draw();
     });
-    if (estado.tiePendente) {
-      new VF.StaveTie({ first_note: estado.tiePendente.nota, last_note: null, first_indices: [0], last_indices: [0] }).setContext(ctx).draw();
-    }
+    pautas.forEach(function (p, pautaIndex) {
+      var pendente = estado.tiePendente[pautaIndex];
+      if (pendente) new VF.StaveTie({ first_note: pendente.nota, last_note: null, first_indices: [0], last_indices: [0] }).setContext(ctx).draw();
+    });
     return div;
   }
 
@@ -205,7 +226,7 @@
   function blocosDaMusica(musica, opcoes, medidor) {
     var larguraLogica = opcoes.larguraConteudo / opcoes.escala;
     var sistemas = quebrarEmSistemas(musica, larguraLogica - 2 - (musica.claves.length > 1 ? 16 : 0));
-    var estado = { tiePendente: null };
+    var estado = { tiePendente: [] };
     var blocos = [];
     sistemas.forEach(function (s, k) {
       var bloco = document.createElement("div");

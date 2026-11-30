@@ -11,7 +11,8 @@ export function padroesDe(p) {
 
 /** Partitura com os eventos lidos do texto. */
 export function comEventos(p) {
-  return { ...p, eventos: lerTexto(p.texto || "", padroesDe(p)).eventos };
+  const eventos = lerTexto(p.texto || "", padroesDe(p)).eventos.map((evento, origem) => ({ ...evento, origem }));
+  return { ...p, eventos };
 }
 
 /** Plano pronto para o motor, ou { erro } com mensagem amigável. */

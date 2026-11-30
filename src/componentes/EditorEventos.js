@@ -11,17 +11,22 @@ import { DURACOES } from "./PianoVirtual";
 
 const FIG = { 1: "𝅝", 2: "𝅗𝅥", 4: "♩", 8: "♪", 16: "𝅘𝅥𝅯", 32: "𝅘𝅥𝅰" };
 
-export default function EditorEventos({ eventos, aoMudar, partitura, intervalo }) {
+export default function EditorEventos({ eventos, aoMudar, aoMudarMaos, partitura, intervalo, extensao }) {
   const { e, cores } = useEstilos();
   const [sel, setSel] = useState(null);
-  const instr = instrumento(partitura.instrumento);
+  const instr = instrumento(
+    partitura.instrumento,
+    partitura.adaptacao?.versao === 1 ? "adaptacao" : "padrao",
+    partitura.adaptacao,
+  );
   const musicais = eventos.map((ev, i) => ({ ev, i })).filter(({ ev }) => ev.t === "nota" || ev.t === "pausa");
   const atual = sel != null ? eventos[sel] : null;
 
   const fora = (ev) => {
     if (ev.t !== "nota") return false;
     const m = midiDe(ev.altura) + (intervalo?.semitons || 0);
-    return m < instr.extensao.min || m > instr.extensao.max;
+    const faixa = extensao || instr.extensao;
+    return m < faixa.min || m > faixa.max;
   };
 
   function trocar(novo) {
@@ -79,6 +84,18 @@ export default function EditorEventos({ eventos, aoMudar, partitura, intervalo }
       {atual ? (
         <View style={[e.cartao, { marginTop: 12 }]}>
           <Text style={[e.texto, { fontWeight: "700" }]}>{atual.t === "pausa" ? "Pausa" : nomePt(atual.altura)}</Text>
+          {partitura.adaptacao?.versao === 1 && instr.separarMaos && atual.t === "nota" ? (
+            <Opcoes
+              rotulo="Mão no teclado"
+              opcoes={[
+                { valor: "auto", rotulo: "Automático" },
+                { valor: "direita", rotulo: "Direita" },
+                { valor: "esquerda", rotulo: "Esquerda" },
+              ]}
+              valor={partitura.opcoes.maosManuais?.[atual.origem] || "auto"}
+              aoMudar={(mao) => aoMudarMaos(atual.origem, mao)}
+            />
+          ) : null}
           {atual.t === "nota" ? (
             <View style={[e.linha, { marginTop: 8 }]}>
               {[

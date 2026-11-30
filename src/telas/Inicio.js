@@ -4,7 +4,7 @@ import { Botao, Mensagem } from "../componentes/basicos";
 import { useEstilos } from "../estilos";
 import { instrumento } from "../nucleo/instrumentos.js";
 
-export default function Inicio({ partituras, selecionadas, aoSelecionar, aoNova, aoAbrir, aoExcluir, aoImprimir, aoCarregarExemplos }) {
+export default function Inicio({ partituras, selecionadas, aoSelecionar, aoNova, aoAbrir, aoAdaptar, aoExcluir, aoImprimir, aoCarregarExemplos }) {
   const { e, cores } = useEstilos();
   const marcadas = partituras.filter((p) => selecionadas.has(p.id));
 
@@ -47,8 +47,19 @@ export default function Inicio({ partituras, selecionadas, aoSelecionar, aoNova,
                     {p.autor ? ` (${p.autor})` : ""}
                   </Text>
                   <Text style={e.textoSuave}>
-                    {instrumento(p.instrumento).nomeCurto} · {p.compasso.num}/{p.compasso.den} · {new Date(p.atualizadaEm).toLocaleDateString("pt-BR")}
+                    {p.adaptacao
+                      ? `${instrumento(p.adaptacao.instrumentoOriginal).nomeCurto} → ${instrumento(p.instrumento, "adaptacao").nomeCurto}`
+                      : instrumento(p.instrumento).nomeCurto}
+                    {" · "}{p.compasso.num}/{p.compasso.den} · {new Date(p.atualizadaEm).toLocaleDateString("pt-BR")}
                   </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Adaptar ${p.titulo} para outro instrumento`}
+                  hitSlop={10}
+                  onPress={() => aoAdaptar(p)}
+                >
+                  <Text style={{ color: cores.destaque, fontSize: 13, fontWeight: "700" }}>Adaptar</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"

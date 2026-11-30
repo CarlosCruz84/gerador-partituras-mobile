@@ -3,7 +3,7 @@
 App Android/iOS (React Native + Expo SDK 58) que transforma **notas digitadas e cifras** em partituras **prontas para imprimir em A4**, no padrão do caderno de flauta doce:
 título numerado, pauta em clave de Sol e o **texto das notas** abaixo (`SI SI DÓ4 RÉ4 RÉ4 DÓ4`).
 
-Instrumentos: **flauta doce soprano** (referência), **clarineta em Sib** (transposta) e **teclado** (pauta dupla).
+Instrumentos: **flauta doce soprano**, **clarineta em Sib**, **saxofones soprano/alto/tenor/barítono** e **teclado** (pauta dupla).
 Tudo roda no aparelho, **sem servidor e sem internet**.
 
 ## Stack e por quê
@@ -44,6 +44,8 @@ flowchart TD
   IN --> R[Revisão: prévia ao vivo, ouvir, editar notas,<br/>ajustes, transpor, modo iniciante, texto]
   R -->|Gerar partitura: salva| P[Impressão: A4, orientação, margens,<br/>Imprimir, PDF]
   I -->|abrir| R
+  I -->|Adaptar| A[Escolher instrumento e notação<br/>escrita ou som de concerto]
+  A --> R
   I -->|Imprimir caderno| P
   R --> X[Exportar MusicXML / MIDI]
 ```
@@ -63,6 +65,7 @@ src/nucleo/               lógica pura (sem React), testada em test/
   modelo.js               modelo da partitura e opções padrão
   compassos.js            divisão em compassos, ligaduras na barra, ordem de execução
   instrumentos.js         módulos de instrumento (extensão, transposição, claves, timbre)
+  adaptacao.js            cópia independente e normalização de partituras legadas
   transposicao.js         tom + instrumento + oitava, avisos, modo iniciante
   textoNotas.js           texto das notas no padrão do caderno
   plano.js                plano de desenho + notas do playback
@@ -70,7 +73,7 @@ src/nucleo/               lógica pura (sem React), testada em test/
   exportar.js             MusicXML 4.0 e MIDI
   exemplos.js             as 6 músicas das fotos de referência
 src/componentes/          botões, opções, piano virtual, editor de notas, Visualizador (WebView)
-src/telas/                Inicio, Digitacao, Entrada (instrumento), Revisao, Impressao
+src/telas/                Inicio, Digitacao, Entrada, Adaptacao, Revisao, Impressao
 src/servicos/             historico (SQLite), arquivos (print/PDF/compartilhar)
 src/estado/partitura.js   texto ↔ eventos ↔ plano
 test/nucleo.test.js       testes (node --test)
@@ -81,13 +84,16 @@ test/nucleo.test.js       testes (node --test)
 ```js
 Partitura {
   id, numero, titulo, autor,
-  instrumento: "flauta" | "clarineta" | "teclado",
+  instrumento: "flauta" | "clarineta" | "saxofone-soprano" | "saxofone-alto" |
+               "saxofone-tenor" | "saxofone-baritono" | "teclado",
+  adaptacao?: { versao, partituraOriginalId, instrumentoOriginal, instrumentoDestino,
+                modoNotacao: "escrita" | "concerto", extensaoMaxima? },
   compasso: { num: 3, den: 4 },
   armadura: 0,               // quintas, em som real (-1 = FÁ maior, 2 = RÉ maior)
   andamento: 90,             // semínimas por minuto
   texto: "SI SI DÓ4 RÉ4 | ...",  // fonte da verdade no app (uma frase por linha)
   eventos: [Evento],         // lidos do texto
-  opcoes: { duracaoPadrao, mostrarTexto, textoManual, ajustarExtensao, transporSemitons,
+  opcoes: { duracaoPadrao, mostrarTexto, textoManual, ajustarExtensao, transporSemitons, maosManuais,
             simplificar, limiarLonga, repeticoesPorExtenso, frasesAutomaticas },
   criadaEm, atualizadaEm
 }
@@ -126,13 +132,15 @@ Maiúsculas/minúsculas e acentos tanto faz (`do`, `DÓ`, `Dó`). Cada linha é 
 - `..` nas notas a partir de uma mínima pontuada, exceto a última da linha (o limite é ajustável).
   O caderno de referência não é 100% consistente nisso; a aba **Texto** permite editar à mão.
 - `||:` e `:||` nos ritornelos (ou repetições por extenso, opcional).
-- Clarineta e teclado usam os nomes das notas **escritas** (transpostas).
+- Instrumentos transpositores usam a notação escrita por padrão; em uma adaptação é possível escolher som real de concerto.
+- A adaptação salva uma cópia e mantém a partitura de origem intacta. Notas fora da extensão ficam destacadas e recebem sugestões manuais de oitava; não são alteradas automaticamente.
+- No teclado adaptado, a melodia é dividida entre as mãos e a distribuição pode ser ajustada nota a nota. O MusicXML exportado inclui as duas pautas e o acompanhamento em acordes.
 
 ## Rodar e testar
 
 ```bash
 npm install            # também gera src/gerado/motorHtml.js
-npm test               # 16 testes da lógica (inclui o texto das músicas do caderno)
+npm test               # 20 testes da lógica e da adaptação musical
 npm run lint
 npm run amostra        # desenha os 6 casos de teste no Chrome → amostra/caderno-flauta.pdf
 npm run amostra -- clarineta      # ou teclado
@@ -151,7 +159,8 @@ Brilha Brilha Estrelinha, O Ovo e Greensleeves).
 | Etapa | Situação |
 |---|---|
 | **1. MVP**: digitação (notas e cifras), piano virtual, flauta doce, revisão, playback, impressão/PDF no modelo, MusicXML/MIDI, histórico | pronto e testado (núcleo + desenho no Chrome) |
-| **2. Clarineta** | transposição, armadura e extensão prontas; falta revisão por um clarinetista |
-| **3. Teclado** | pauta dupla com acordes das cifras pronta; próximo: dividir a melodia entre as mãos por altura |
+| **2. Instrumentos** | flauta, clarineta e quatro saxofones integrados; extensões de referência ainda precisam de revisão por músicos |
+| **3. Teclado** | pauta dupla, divisão da melodia e edição de mãos na adaptação; manter testes de exportação e playback |
+| **4. Adaptar partituras salvas** | cópia preservada, notação escrita/concerto, avisos de extensão e exportação MusicXML/MIDI |
 | Fora do escopo | foto (OMR) e áudio: exigiriam servidor com modelos de IA pesados |
 | Depois | quiálteras, anacruse automática, várias vozes, letra sob as notas, importar MusicXML, sincronizar o histórico |

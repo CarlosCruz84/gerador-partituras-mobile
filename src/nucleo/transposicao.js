@@ -1,7 +1,8 @@
 // Transposição de tom, troca de oitava para caber no instrumento, avisos de extensão
 // e simplificação (modo iniciante).
 import { lerCifra } from "./cifras.js";
-import { ticksDe } from "./duracoes.js";
+import { ticksDe, ticksDoTempo } from "./duracoes.js";
+import { dividirEmCompassos } from "./compassos.js";
 import { eventosComTicks, prepararEventos } from "./modelo.js";
 import { instrumento } from "./instrumentos.js";
 import {
@@ -51,20 +52,24 @@ export function melhorOitava(midis, { min, max }) {
  * Devolve { eventos (escritos), armadura (escrita), intervalo, oitavas, avisos }.
  */
 export function escreverParaInstrumento(partitura) {
-  const instr = instrumento(partitura.instrumento);
+  const adaptacao = partitura.adaptacao?.versao === 1;
+  const instr = instrumento(partitura.instrumento, adaptacao ? "adaptacao" : "padrao", partitura.adaptacao);
   const { opcoes } = partitura;
   let eventos = prepararEventos(partitura.eventos, partitura.compasso);
   if (opcoes.simplificar) eventos = simplificarRitmo(eventos);
 
-  const semitons = (opcoes.transporSemitons || 0) + instr.transposicao.semitons;
+  const modoNotacao = adaptacao ? partitura.adaptacao.modoNotacao : "escrita";
+  const semitonsInstrumento = modoNotacao === "concerto" ? 0 : instr.transposicao.semitons;
+  const passosInstrumento = modoNotacao === "concerto" ? 0 : instr.transposicao.passos;
+  const semitons = (opcoes.transporSemitons || 0) + semitonsInstrumento;
   const armadura = armaduraTransposta(partitura.armadura, semitons);
-  const intervalo = semitons === 0 && instr.transposicao.passos === 0
+  const intervalo = semitons === 0 && passosInstrumento === 0
     ? { passos: 0, semitons: 0 }
     : intervaloEntreTonalidades(partitura.armadura, armadura, semitons);
 
   let escritos = transporEventos(eventos, intervalo);
   let oitavas = 0;
-  if (opcoes.ajustarExtensao) {
+  if (!adaptacao && opcoes.ajustarExtensao) {
     const midis = escritos.filter((e) => e.t === "nota").map((e) => midiDe(e.altura));
     oitavas = melhorOitava(midis, instr.extensao);
     if (oitavas) {
@@ -73,25 +78,63 @@ export function escreverParaInstrumento(partitura) {
     }
   }
 
+  const extensao = adaptacao && modoNotacao === "concerto" && instr.transposicao.semitons
+    ? {
+        min: instr.extensao.min - instr.transposicao.semitons,
+        max: instr.extensao.max - instr.transposicao.semitons,
+      }
+    : instr.extensao;
   const avisos = [];
+  const localizacoes = new Map();
+  for (const compasso of dividirEmCompassos(escritos, partitura.compasso)) {
+    for (const item of compasso.itens) {
+      if (!localizacoes.has(item.evento)) {
+        localizacoes.set(item.evento, {
+          compasso: compasso.numero,
+          tempo: Math.round((item.inicio / ticksDoTempo(partitura.compasso) + 1) * 100) / 100,
+        });
+      }
+    }
+  }
+  let numeroNota = 0;
   escritos.forEach((e, indice) => {
     if (e.t !== "nota") return;
+    numeroNota += 1;
     const m = midiDe(e.altura);
-    if (m < instr.extensao.min || m > instr.extensao.max) {
+    if (m < extensao.min || m > extensao.max) {
+      const deslocamentoSugerido = sugestaoOitava(m, extensao);
       avisos.push({
         indice,
+        origem: e.origem ?? indice,
+        numeroNota,
+        ...localizacoes.get(indice),
         tipo: "extensao",
-        mensagem: `${nomePt(e.altura)} está ${m < instr.extensao.min ? "abaixo" : "acima"} da extensão da ${instr.nomeCurto.toLowerCase()}.`,
+        deslocamentoSugerido,
+        mensagem: `Nota ${numeroNota} (${nomePt(e.altura)}) está ${m < extensao.min ? "abaixo" : "acima"} da extensão da ${instr.nomeCurto.toLowerCase()}.`,
       });
     }
   });
   return {
     eventos: escritos,
     armadura,
-    intervalo: { passos: intervalo.passos + 7 * oitavas, semitons: intervalo.semitons + 12 * oitavas },
+    intervalo: {
+      passos: intervalo.passos + 7 * oitavas,
+      semitons: intervalo.semitons + 12 * oitavas,
+    },
     oitavas,
     avisos,
+    extensao,
+    modoNotacao,
   };
+}
+
+/** Sugestão individual de oitava; não altera a nota automaticamente. */
+function sugestaoOitava(midi, extensao) {
+  for (const oitavas of [1, -1, 2, -2, 3, -3]) {
+    const candidato = midi + 12 * oitavas;
+    if (candidato >= extensao.min && candidato <= extensao.max) return oitavas;
+  }
+  return null;
 }
 
 const GRADE = 24; // colcheia

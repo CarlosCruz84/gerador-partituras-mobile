@@ -3,7 +3,8 @@
 // Partitura (salva no histórico):
 // {
 //   id, numero, titulo, autor,
-//   instrumento: "flauta" | "clarineta" | "teclado",
+//   instrumento: id do instrumento que recebe a escrita,
+//   adaptacao?: { versao, partituraOriginalId, instrumentoOriginal, instrumentoDestino, modoNotacao, extensaoMaxima? }
 //   compasso: { num, den },          // 4/4, 3/4, 2/4, 6/8...
 //   armadura: 0,                     // em quintas (som real): -1 = FÁ maior, 2 = RÉ maior
 //   andamento: 90,                   // semínimas por minuto
@@ -27,6 +28,7 @@ export const OPCOES_PADRAO = {
   textoManual: null, // texto editado à mão (substitui o automático)
   ajustarExtensao: true, // muda de oitava para caber no instrumento
   transporSemitons: 0, // transposição de tom pedida pelo usuário
+  maosManuais: {}, // distribuição manual das notas na pauta dupla do teclado adaptado
   simplificar: false, // modo iniciante
   limiarLonga: 144, // ticks a partir dos quais a nota ganha ".." no texto (144 = mínima pontuada)
   repeticoesPorExtenso: false, // no texto: true escreve as repetições por extenso; false usa ||: :||
@@ -61,20 +63,22 @@ export function prepararEventos(eventos, compasso) {
   const saida = [];
   if (temNotas) {
     let pendente = null;
-    for (const e of eventos) {
+    for (let indice = 0; indice < eventos.length; indice++) {
+      const e = eventos[indice];
       if (e.t === "cifra") pendente = e.simbolo;
       else if ((e.t === "nota" || e.t === "pausa") && pendente) {
-        saida.push({ ...e, cifra: pendente });
+        saida.push({ ...e, cifra: pendente, origem: indice });
         pendente = null;
-      } else saida.push(e);
+      } else saida.push({ ...e, origem: indice });
     }
     return saida;
   }
   const tempo = ticksDoTempo(compasso);
   const figuraTempo = { valor: compasso.den, pontos: 0 };
-  for (const e of eventos) {
+  for (let indice = 0; indice < eventos.length; indice++) {
+    const e = eventos[indice];
     if (e.t !== "cifra") {
-      saida.push(e);
+      saida.push({ ...e, origem: indice });
       continue;
     }
     const cifra = lerCifra(e.simbolo);
@@ -89,6 +93,7 @@ export function prepararEventos(eventos, compasso) {
         dur: figuraTempo,
         ligada: false,
         frase: e.frase,
+        origem: indice,
         ...(k === 0 ? { cifra: e.simbolo } : {}),
       });
     }

@@ -43,7 +43,15 @@ export function dividirEmCompassos(eventos, compasso) {
           const figuras = parte === total ? [e.dur] : ticksParaFiguras(parte);
           for (const dur of figuras) {
             const ticks = ticksDe(dur);
-            const item = { t: e.t, dur, ticks, inicio: atual.ocupado, frase: e.frase ?? 0, evento: indice };
+            const item = {
+              t: e.t,
+              dur,
+              ticks,
+              inicio: atual.ocupado,
+              frase: e.frase ?? 0,
+              evento: indice,
+              origem: e.origem ?? indice,
+            };
             if (e.t === "nota") item.altura = e.altura;
             atual.itens.push(item);
             atual.ocupado += ticks;
