@@ -7,7 +7,7 @@
 //   "ninja: error: Stat(...ComponentDescriptors.cpp.o): Filename longer than 260 characters"
 // O CMake 3.31.6 traz o ninja 1.12.1, que aceita (com LongPathsEnabled=1 no Windows).
 //
-// Instale a versão no SDK: sdkmanager "cmake/3.31.6"
+// Instale a versão no SDK: sdkmanager --install "cmake;3.31.6"
 // Uso no app.json: ["./plugins/cmake-recente", { "versao": "3.31.6" }]
 const { withProjectBuildGradle } = require("expo/config-plugins");
 

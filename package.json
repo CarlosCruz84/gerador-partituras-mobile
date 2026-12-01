@@ -15,6 +15,7 @@
     "amostra": "node scripts/amostra.mjs",
     "apk": "npx eas-cli@latest build -p android --profile apk",
     "apk:local": "npx expo prebuild -p android --clean && cd android && .\\gradlew.bat assembleRelease",
+    "eas-build-pre-install": "bash scripts/eas-build-pre-install.sh",
     "lint": "eslint App.js src scripts motor test"
   },
   "dependencies": {
