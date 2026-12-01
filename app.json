@@ -2,16 +2,30 @@
   "expo": {
     "name": "Gerador de Partituras",
     "slug": "gerador-partituras",
+    "owner": "carloscruz84s-team",
     "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/5e200d9e-0a12-4f61-9413-709df31075cd",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 5000
+    },
+    "extra": {
+      "eas": {
+        "projectId": "5e200d9e-0a12-4f61-9413-709df31075cd"
+      }
+    },
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#f6f7f9",
     "ios": {
-      "bundleIdentifier": "com.jooemanoel.geradorpartituras"
+      "bundleIdentifier": "com.carloscruz84.geradorpartituras"
     },
     "android": {
-      "package": "com.jooemanoel.geradorpartituras",
+      "package": "com.carloscruz84.geradorpartituras",
       "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#2f5bd3",
@@ -37,6 +51,7 @@
         }
       ],
       "expo-sqlite",
+      "expo-updates",
       [
         "./plugins/cmake-recente",
         {

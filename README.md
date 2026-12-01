@@ -150,6 +150,14 @@ npm run apk:local      # APK release local (~6 min), como nos outros apps
 
 Depois de editar `motor/motor.js`, rode `npm run gerar`.
 
+## Atualizações OTA (EAS Update)
+
+Esta cópia usa o projeto Expo `carloscruz84s-team/gerador-partituras` e identificadores próprios (`com.carloscruz84.geradorpartituras`), separados do app do João. Usuários precisam instalar o primeiro APK desta cópia; ele pode coexistir com o app original. Atualizações OTA não migram os dados locais entre os dois apps.
+
+Gere e instale uma vez um APK desta cópia com `npm run apk` usando sua conta Expo. O perfil `apk` está vinculado ao canal `production`. Para publicar automaticamente uma atualização JavaScript/recursos após mudanças chegarem à branch `main`, crie um token Expo e cadastre-o como segredo `EXPO_TOKEN` em GitHub → Settings → Secrets and variables → Actions. O workflow publica no canal `production`. Não coloque tokens no código ou no chat.
+
+Atualizações OTA não substituem alterações nativas nem dependências que mudem o código nativo. Nesses casos, gere e distribua um novo APK. O APK que já foi instalado antes da inclusão do `expo-updates` também precisa ser substituído uma vez por um novo APK compatível.
+
 **No app:** Início → *Carregar as músicas de exemplo* → marque as músicas → *Imprimir caderno*.
 O resultado deve ficar equivalente às fotos do caderno (Ode à Alegria, Asa Branca, Romeu e Julieta,
 Brilha Brilha Estrelinha, O Ovo e Greensleeves).
