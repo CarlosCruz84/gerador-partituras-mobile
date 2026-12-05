@@ -1,0 +1,24 @@
+{
+  "title": "Gerador de Partituras | Demonstração completa",
+  "theme": "studio",
+  "size": "16:9",
+  "language": "pt-br",
+  "voice": "pf_dora",
+  "music": true,
+  "captions": "auto",
+  "defaults": "0.6",
+  "targetSeconds": 180,
+  "watermark": false,
+  "brand": {
+    "colors": {
+      "text": "#1d2129",
+      "soft": "#5b6270",
+      "muted": "#5b6270",
+      "faint": "#848b97",
+      "line": "#d9dde3",
+      "field": "#ffffff",
+      "surface": "#ffffff",
+      "panel": "#ffffff"
+    }
+  }
+}
